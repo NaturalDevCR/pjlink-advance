@@ -9,6 +9,7 @@ from .errors import (
     PJLinkOutOfParameter,
     PJLinkProjectorFailure,
     PJLinkProtocolError,
+    PJLinkTimeoutError,
     PJLinkUnavailableTime,
     PJLinkUndefinedCommand,
 )
@@ -52,6 +53,7 @@ __all__ = [
     "PJLinkOutOfParameter",
     "PJLinkProjectorFailure",
     "PJLinkProtocolError",
+    "PJLinkTimeoutError",
     "PJLinkUnavailableTime",
     "PJLinkUndefinedCommand",
     "PowerState",

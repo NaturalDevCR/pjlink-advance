@@ -120,6 +120,8 @@ class PJLinkEmulator:
         self.drop_after_greeting = False
         self.silent = False
         self.ignored: set[str] = set()
+        # Commands left unanswered once, then handled normally.
+        self.ignored_once: set[str] = set()
         self.connections = 0
         self.received: list[str] = []
         self._requested_port = port
@@ -240,7 +242,12 @@ class PJLinkEmulator:
 
     def _is_ignored(self, line: str) -> bool:
         match = _REQUEST_RE.match(line)
-        return match is not None and match["cmd"] in self.ignored
+        if match is None:
+            return False
+        if match["cmd"] in self.ignored_once:
+            self.ignored_once.discard(match["cmd"])
+            return True
+        return match["cmd"] in self.ignored
 
     def _respond(self, line: str) -> str:
         match = _REQUEST_RE.match(line)

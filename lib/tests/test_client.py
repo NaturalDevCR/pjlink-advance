@@ -17,6 +17,7 @@ from pjlink_advance import (
     PJLinkAuthError,
     PJLinkConnectionError,
     PJLinkOutOfParameter,
+    PJLinkTimeoutError,
     PJLinkUnavailableTime,
     PJLinkUndefinedCommand,
     PowerState,
@@ -118,6 +119,54 @@ async def test_timeout(emulator: PJLinkEmulator) -> None:
         with pytest.raises(PJLinkConnectionError):
             await client.get_power()
         assert not client.connected
+
+
+async def test_power_timeout_retries_on_new_connection(
+    emulator: PJLinkEmulator,
+) -> None:
+    emulator.ignored_once.add("POWR")
+    async with PJLinkClient("127.0.0.1", emulator.port, timeout=0.2) as client:
+        assert await client.get_power() is PowerState.OFF
+        assert emulator.received == ["%1POWR ?", "%1POWR ?"]
+        assert emulator.connections == 2
+
+
+async def test_power_timeout_retries_only_once(emulator: PJLinkEmulator) -> None:
+    emulator.ignored.add("POWR")
+    async with PJLinkClient("127.0.0.1", emulator.port, timeout=0.2) as client:
+        with pytest.raises(PJLinkTimeoutError):
+            await client.get_power()
+        assert emulator.received == ["%1POWR ?", "%1POWR ?"]
+        assert not client.connected
+
+
+async def test_timeout_on_other_commands_is_not_retried(
+    emulator: PJLinkEmulator,
+) -> None:
+    emulator.ignored_once.add("NAME")
+    async with PJLinkClient("127.0.0.1", emulator.port, timeout=0.2) as client:
+        with pytest.raises(PJLinkTimeoutError):
+            await client.get_name()
+        assert emulator.received == ["%1NAME ?"]
+
+
+async def test_greeting_timeout_is_not_retried() -> None:
+    connections = 0
+
+    async def mute(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        nonlocal connections
+        connections += 1
+        await reader.read()
+        writer.close()
+
+    server = await asyncio.start_server(mute, "127.0.0.1", 0)
+    async with server:
+        port = server.sockets[0].getsockname()[1]
+        async with PJLinkClient("127.0.0.1", port, timeout=0.2) as client:
+            with pytest.raises(PJLinkConnectionError) as info:
+                await client.get_power()
+    assert not isinstance(info.value, PJLinkTimeoutError)
+    assert connections == 1
 
 
 async def test_unreachable() -> None:

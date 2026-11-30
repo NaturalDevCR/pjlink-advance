@@ -16,6 +16,7 @@ from .errors import (
     PJLinkConnectionError,
     PJLinkError,
     PJLinkProtocolError,
+    PJLinkTimeoutError,
     PJLinkUndefinedCommand,
 )
 from .models import (
@@ -133,6 +134,12 @@ class PJLinkClient:
         except _StaleConnectionError as err:
             await self._disconnect()
             raise PJLinkConnectionError("Projector closed the connection") from err
+        except PJLinkTimeoutError as err:
+            # Not a lost reply to a command: the session never started.
+            await self._disconnect()
+            raise PJLinkConnectionError(
+                "Projector did not send its greeting in time"
+            ) from err
         except PJLinkError:
             await self._disconnect()
             raise
@@ -161,7 +168,7 @@ class PJLinkClient:
                 self._reader.readuntil(protocol.TERMINATOR), self.timeout
             )
         except TimeoutError as err:
-            raise PJLinkConnectionError("Projector did not answer in time") from err
+            raise PJLinkTimeoutError("Projector did not answer in time") from err
         except asyncio.IncompleteReadError as err:
             raise _StaleConnectionError from err
         except asyncio.LimitOverrunError as err:
@@ -226,8 +233,17 @@ class PJLinkClient:
     # ------------------------------------------------------------------ Class 1
 
     async def get_power(self) -> PowerState:
-        """Return the power state."""
-        return protocol.decode_power(await self.command(1, "POWR"))
+        """Return the power state.
+
+        A reply that does not arrive in time is asked for once more on a new
+        connection, so a single lost response does not look like an outage.
+        """
+        try:
+            value = await self.command(1, "POWR")
+        except PJLinkTimeoutError as err:
+            _LOGGER.debug("%s: %s; asking for POWR again", self.host, err)
+            value = await self.command(1, "POWR")
+        return protocol.decode_power(value)
 
     async def set_power(self, on: bool) -> None:
         """Turn the projector on or off."""

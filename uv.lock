@@ -1885,7 +1885,7 @@ wheels = [
 
 [[package]]
 name = "pjlink-advance"
-version = "0.2.1"
+version = "0.2.2"
 source = { editable = "lib" }
 
 [package.metadata]
@@ -1897,7 +1897,7 @@ provides-extras = ["test"]
 
 [[package]]
 name = "pjlink-advance-ha"
-version = "0.3.2"
+version = "0.3.3"
 source = { virtual = "." }
 
 [package.dev-dependencies]

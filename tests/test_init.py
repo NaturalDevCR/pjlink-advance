@@ -207,6 +207,23 @@ async def test_telemetry_timeout_keeps_fresh_power(
     assert not coordinator._force_full
 
 
+async def test_single_power_timeout_is_retried(
+    hass: HomeAssistant,
+    emulator: PJLinkEmulator,
+    init_integration: MockConfigEntry,
+) -> None:
+    """One lost POWR reply is read again instead of failing the poll."""
+    coordinator = init_integration.runtime_data
+    coordinator.client.timeout = 0.2
+    emulator.state.power = PowerState.ON
+    emulator.ignored_once.add("POWR")
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert coordinator.last_update_success
+    assert not emulator.ignored_once
+    assert hass.states.get("media_player.eb_l735u").state == "on"
+
+
 async def test_power_timeout_still_fails(
     hass: HomeAssistant,
     emulator: PJLinkEmulator,

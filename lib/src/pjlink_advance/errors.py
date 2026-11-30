@@ -9,6 +9,10 @@ class PJLinkConnectionError(PJLinkError):
     """The projector could not be reached or the connection broke."""
 
 
+class PJLinkTimeoutError(PJLinkConnectionError):
+    """The projector did not answer a command in time."""
+
+
 class PJLinkAuthError(PJLinkError):
     """The projector rejected the password (``PJLINK ERRA``)."""
 

@@ -40,7 +40,8 @@ async with client.session():
 # connection closed here
 ```
 
-Errors: `PJLinkConnectionError`, `PJLinkAuthError`, `PJLinkProtocolError`, and
+Errors: `PJLinkConnectionError` (with its subclass `PJLinkTimeoutError` for a
+reply that did not arrive in time), `PJLinkAuthError`, `PJLinkProtocolError`, and
 `PJLinkCommandError` subclasses for `ERR1`–`ERR4`
 (`PJLinkUndefinedCommand`, `PJLinkOutOfParameter`, `PJLinkUnavailableTime`,
 `PJLinkProjectorFailure`).
