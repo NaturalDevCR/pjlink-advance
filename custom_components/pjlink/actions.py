@@ -74,29 +74,34 @@ async def async_wait_ready(
     try:
         while True:
             try:
-                power = await client.get_power()
-                if mute and not masked and power.is_on:
-                    await client.set_av_mute(MuteTarget.BOTH, True)
-                    masked = True
-                if power is PowerState.ON:
-                    if not mute:
-                        return {"ok": True, "power": power.value, "muted": False}
-                    state = await client.get_av_mute()
-                    if state.video and state.audio:
-                        return {"ok": True, "power": power.value, "muted": True}
-                    masked = False
+                # A projector that stops answering must not hold the call
+                # past max_wait: each command can wait for its own timeout.
+                async with asyncio.timeout_at(deadline):
+                    power = await client.get_power()
+                    if mute and not masked and power.is_on:
+                        await client.set_av_mute(MuteTarget.BOTH, True)
+                        masked = True
+                    if power is PowerState.ON:
+                        if not mute:
+                            return {"ok": True, "power": power.value, "muted": False}
+                        state = await client.get_av_mute()
+                        if state.video and state.audio:
+                            return {"ok": True, "power": power.value, "muted": True}
+                        masked = False
             except PJLinkError as err:
                 # ERR3 while warming up and dropped sessions are expected; retry.
                 _LOGGER.debug("wait_ready: %s", err)
+            except TimeoutError:
+                break
             if loop.time() + poll_interval > deadline:
-                return {
-                    "ok": False,
-                    "power": power.value if power else None,
-                    "muted": masked,
-                    "error": "Projector did not confirm ready"
-                    + (" and muted" if mute else ""),
-                }
+                break
             await asyncio.sleep(poll_interval)
+        return {
+            "ok": False,
+            "power": power.value if power else None,
+            "muted": masked,
+            "error": "Projector did not confirm ready" + (" and muted" if mute else ""),
+        }
     finally:
         _refresh_later(coordinator)
 

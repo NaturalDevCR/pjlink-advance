@@ -74,6 +74,7 @@ class PJLinkCoordinator(DataUpdateCoordinator[ProjectorState]):
         self._last_full = 0.0
         self._force_full = True
         self._busy_since: float | None = None
+        self._refetch_inputs = False
 
     @property
     def pj_class(self) -> int:
@@ -130,12 +131,7 @@ class PJLinkCoordinator(DataUpdateCoordinator[ProjectorState]):
             # "keep connection open" option is off.
             async with self.client.session():
                 state = await self.client.fetch_state(full=full, pj_class=self.pj_class)
-                just_turned_on = state.power.is_on and (
-                    self.data is None or not self.data.power.is_on
-                )
-                if just_turned_on and not self.device.inputs:
-                    # Some projectors only list inputs once they are on.
-                    self.device = await self.client.fetch_static()
+                await self._refetch_static(state)
         except PJLinkAuthError as err:
             raise ConfigEntryAuthFailed(
                 translation_domain=DOMAIN, translation_key="invalid_auth"
@@ -172,6 +168,25 @@ class PJLinkCoordinator(DataUpdateCoordinator[ProjectorState]):
         self._merge_previous(state, full)
         self._adapt_interval(state.power)
         return state
+
+    async def _refetch_static(self, state: ProjectorState) -> None:
+        """Read the inputs again for projectors that only list them once on."""
+        if not state.power.is_on:
+            self._refetch_inputs = False
+            return
+        just_turned_on = self.data is None or not self.data.power.is_on
+        if self.device.inputs or not (just_turned_on or self._refetch_inputs):
+            return
+        try:
+            self.device = await self.client.fetch_static()
+        except PJLinkAuthError:
+            raise
+        except PJLinkError as err:
+            # The power state was read; publish it and try again next cycle.
+            _LOGGER.debug("%s: cannot read the inputs yet (%s)", self.name, err)
+            self._refetch_inputs = True
+        else:
+            self._refetch_inputs = False
 
     def _keep_while_busy(self, now: float) -> ProjectorState | None:
         """Return the last state while a busy projector is within its grace."""

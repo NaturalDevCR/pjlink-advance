@@ -82,6 +82,34 @@ async def test_multiple_lamps(hass: HomeAssistant) -> None:
         await hass.config_entries.async_unload(entry.entry_id)
 
 
+async def test_lamp_sensor_added_when_lamp_answers_later(
+    hass: HomeAssistant,
+    emulator: PJLinkEmulator,
+    config_entry: MockConfigEntry,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A LAMP query that fails at setup does not lose the lamp sensor."""
+    emulator.unavailable.add("LAMP")
+    config_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get(f"{PREFIX}lamp_hours") is None
+
+    emulator.unavailable.discard("LAMP")
+    coordinator = config_entry.runtime_data
+    coordinator._force_full = True
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get(f"{PREFIX}lamp_hours").state == "1200"
+
+    # Later updates do not add the sensor twice.
+    coordinator._force_full = True
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert "does not generate unique IDs" not in caplog.text
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
 async def test_class1_has_no_class2_sensors(hass: HomeAssistant) -> None:
     """Class 1 projectors only get Class 1 sensors."""
     async with PJLinkEmulator(pj_class=1) as emulator:

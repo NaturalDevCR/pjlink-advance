@@ -169,6 +169,22 @@ async def test_greeting_timeout_is_not_retried() -> None:
     assert connections == 1
 
 
+async def test_cancelled_command_drops_connection(
+    client: PJLinkClient, emulator: PJLinkEmulator
+) -> None:
+    await client.get_power()
+    emulator.ignored_once.add("NAME")
+    task = asyncio.create_task(client.get_name())
+    await asyncio.sleep(0.05)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    # The reply to NAME could still arrive and answer the next command.
+    assert not client.connected
+    assert await client.get_power() is PowerState.OFF
+    assert emulator.connections == 2
+
+
 async def test_unreachable() -> None:
     async with PJLinkEmulator() as emulator:
         port = emulator.port

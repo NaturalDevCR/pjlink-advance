@@ -13,7 +13,7 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.const import EntityCategory, UnitOfTime
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
 from pjlink_advance import (
@@ -126,17 +126,28 @@ async def async_setup_entry(
 ) -> None:
     """Set up PJLink sensors."""
     coordinator = entry.runtime_data
-    entities: list[SensorEntity] = [
+    async_add_entities(
         PJLinkSensor(coordinator, description)
         for description in SENSORS
         if description.exists_fn(coordinator)
-    ]
-    lamps = coordinator.data.lamps or []
-    entities.extend(
-        PJLinkLampHoursSensor(coordinator, index, single=len(lamps) == 1)
-        for index in range(len(lamps))
     )
-    async_add_entities(entities)
+    added = 0
+
+    @callback
+    def _add_lamp_sensors() -> None:
+        """Add lamp sensors, also when LAMP first answers after setup."""
+        nonlocal added
+        lamps = coordinator.data.lamps if coordinator.data else None
+        if not lamps or len(lamps) <= added:
+            return
+        async_add_entities(
+            PJLinkLampHoursSensor(coordinator, index, single=len(lamps) == 1)
+            for index in range(added, len(lamps))
+        )
+        added = len(lamps)
+
+    _add_lamp_sensors()
+    entry.async_on_unload(coordinator.async_add_listener(_add_lamp_sensors))
 
 
 class PJLinkSensor(PJLinkEntity, SensorEntity):

@@ -160,6 +160,13 @@ class PJLinkClient:
             with contextlib.suppress(Exception):
                 await writer.wait_closed()
 
+    def _abort(self) -> None:
+        """Close the session at once, without waiting for the socket."""
+        writer, self._reader, self._writer = self._writer, None, None
+        self._digest = None
+        if writer is not None:
+            writer.close()
+
     async def _readline(self) -> str:
         if self._reader is None:
             raise _StaleConnectionError
@@ -191,6 +198,10 @@ class PJLinkClient:
         async with self._lock:
             try:
                 return await self._command(payload, pj_class, command)
+            except asyncio.CancelledError:
+                # A reply still on its way would answer the next command.
+                self._abort()
+                raise
             finally:
                 if self._should_release():
                     await self._disconnect()

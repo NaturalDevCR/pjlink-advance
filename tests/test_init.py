@@ -239,6 +239,34 @@ async def test_power_timeout_still_fails(
     assert hass.states.get("media_player.eb_l735u").state == STATE_UNAVAILABLE
 
 
+async def test_input_refetch_failure_keeps_power(
+    hass: HomeAssistant, emulator: PJLinkEmulator, config_entry: MockConfigEntry
+) -> None:
+    """Projectors that list inputs only once on: a failed read is retried."""
+    inputs = emulator.state.inputs
+    emulator.state.inputs = []
+    config_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = config_entry.runtime_data
+    coordinator.client.timeout = 0.2
+    assert coordinator.device.inputs == []
+
+    emulator.state.power = PowerState.ON
+    emulator.state.inputs = inputs
+    emulator.ignored.add("INST")
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert coordinator.last_update_success
+    assert hass.states.get("media_player.eb_l735u").state == "on"
+    assert coordinator.device.inputs == []
+
+    emulator.ignored.clear()
+    await coordinator.async_refresh()
+    assert coordinator.device.inputs == inputs
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
 async def test_close_connection_after_each_cycle(
     hass: HomeAssistant, emulator: PJLinkEmulator
 ) -> None:

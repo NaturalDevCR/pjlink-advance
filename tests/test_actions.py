@@ -97,6 +97,19 @@ async def test_wait_ready_times_out(hass: HomeAssistant) -> None:
     assert result["power"] == "off"
 
 
+async def test_wait_ready_respects_max_wait(
+    hass: HomeAssistant, emulator: PJLinkEmulator, init_integration: MockConfigEntry
+) -> None:
+    """A projector that stops answering does not hold the call past timeout."""
+    init_integration.runtime_data.client.timeout = 5
+    emulator.ignored.add("POWR")
+    loop = asyncio.get_running_loop()
+    start = loop.time()
+    result = await _call(hass, "wait_ready", timeout=1)
+    assert loop.time() - start < 2
+    assert result["ok"] is False
+
+
 @pytest.mark.usefixtures("init_integration")
 async def test_set_av_mute(hass: HomeAssistant, emulator: PJLinkEmulator) -> None:
     """Mute is confirmed; an off projector is left alone."""
