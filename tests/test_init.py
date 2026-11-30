@@ -174,6 +174,54 @@ async def test_power_err3_keeps_last_state(
     assert coordinator._busy_since is None
 
 
+async def test_telemetry_timeout_keeps_fresh_power(
+    hass: HomeAssistant,
+    emulator: PJLinkEmulator,
+    init_integration: MockConfigEntry,
+) -> None:
+    """A timeout after POWR publishes the new power state and keeps telemetry."""
+    coordinator = init_integration.runtime_data
+    coordinator.client.timeout = 0.2
+    emulator.state.power = PowerState.ON
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get("media_player.eb_l735u").state == "on"
+    previous = coordinator.data
+
+    emulator.state.power = PowerState.OFF
+    emulator.ignored.add("ERST")
+    coordinator._force_full = True
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert coordinator.last_update_success
+    assert hass.states.get("media_player.eb_l735u").state == "off"
+    assert coordinator.data.errors == previous.errors
+    assert coordinator.data.lamps == previous.lamps
+    assert coordinator.data.filter_hours == previous.filter_hours
+    # The telemetry is read again on the next cycle.
+    assert coordinator._force_full
+
+    emulator.ignored.clear()
+    await coordinator.async_refresh()
+    assert coordinator.data.unread == ()
+    assert not coordinator._force_full
+
+
+async def test_power_timeout_still_fails(
+    hass: HomeAssistant,
+    emulator: PJLinkEmulator,
+    init_integration: MockConfigEntry,
+) -> None:
+    """Without a fresh power reading the update still fails."""
+    coordinator = init_integration.runtime_data
+    coordinator.client.timeout = 0.2
+    emulator.ignored.add("POWR")
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert not coordinator.last_update_success
+    assert hass.states.get("media_player.eb_l735u").state == STATE_UNAVAILABLE
+
+
 async def test_close_connection_after_each_cycle(
     hass: HomeAssistant, emulator: PJLinkEmulator
 ) -> None:

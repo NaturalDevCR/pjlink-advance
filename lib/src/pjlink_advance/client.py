@@ -370,29 +370,62 @@ class PJLinkClient:
         """Read the current state on one connection.
 
         ``full`` adds errors, lamps and filter.
+
+        Only a failed ``POWR`` raises. If the connection fails after it, the
+        fields left are named in :attr:`ProjectorState.unread` and the fresh
+        power state is still returned.
         """
         async with self.session():
             return await self._fetch_state(full=full, pj_class=pj_class)
 
     async def _fetch_state(self, *, full: bool, pj_class: int) -> ProjectorState:
         state = ProjectorState(power=await self.get_power())
+        queries: list[tuple[str, Callable[[], Awaitable[object]]]] = []
         if state.power.is_on:
-            state.input = await _optional(self.get_input)
-            state.mute = await _optional(self.get_av_mute)
+            queries += [
+                ("input", lambda: _optional(self.get_input)),
+                ("mute", lambda: _optional(self.get_av_mute)),
+            ]
             if pj_class >= 2:
-                state.freeze = await _optional(self.get_freeze)
-                state.input_resolution = await _optional(self.get_input_resolution)
+                queries += [
+                    ("freeze", lambda: _optional(self.get_freeze)),
+                    (
+                        "input_resolution",
+                        lambda: _optional(self.get_input_resolution),
+                    ),
+                ]
         if full:
-            state.errors = await _optional(self.get_errors)
-            try:
-                state.lamps = await self.get_lamps()
-            except PJLinkUndefinedCommand:
-                state.lamps = []
-            except (PJLinkCommandError, PJLinkProtocolError):
-                state.lamps = None
+            queries += [
+                ("errors", lambda: _optional(self.get_errors)),
+                ("lamps", self._fetch_lamps),
+            ]
             if pj_class >= 2:
-                state.filter_hours = await _optional(self.get_filter_hours)
+                queries.append(
+                    ("filter_hours", lambda: _optional(self.get_filter_hours))
+                )
+        for index, (name, query) in enumerate(queries):
+            try:
+                setattr(state, name, await query())
+            except PJLinkConnectionError as err:
+                # Each further query would wait for its own timeout; stop here
+                # and keep the power state that was read.
+                state.unread = tuple(field for field, _ in queries[index:])
+                _LOGGER.debug(
+                    "%s: connection failed after POWR, not read: %s (%s)",
+                    self.host,
+                    ", ".join(state.unread),
+                    err,
+                )
+                break
         return state
+
+    async def _fetch_lamps(self) -> list[Lamp] | None:
+        try:
+            return await self.get_lamps()
+        except PJLinkUndefinedCommand:
+            return []
+        except (PJLinkCommandError, PJLinkProtocolError):
+            return None
 
 
 async def _optional[T](fetch: Callable[[], Awaitable[T]]) -> T | None:

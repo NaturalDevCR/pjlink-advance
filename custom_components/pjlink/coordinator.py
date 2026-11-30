@@ -41,6 +41,9 @@ _LOGGER = logging.getLogger(__name__)
 
 _TRANSITIONAL = (PowerState.WARMING, PowerState.COOLING)
 
+# Telemetry that is only read on full polls.
+_FULL_FIELDS = frozenset({"errors", "lamps", "filter_hours"})
+
 # How long a projector may answer POWR with ERR3 (busy, e.g. while it starts
 # warming up) before the coordinator reports it as unreachable.
 BUSY_GRACE = 60
@@ -154,9 +157,18 @@ class PJLinkCoordinator(DataUpdateCoordinator[ProjectorState]):
             ) from err
 
         self._busy_since = None
-        if full:
+        if state.unread:
+            _LOGGER.debug(
+                "%s: kept the last %s after a connection failure",
+                self.name,
+                ", ".join(state.unread),
+            )
+        if full and _FULL_FIELDS.isdisjoint(state.unread):
             self._last_full = now
             self._force_full = False
+        elif full:
+            # Read the telemetry again on the next cycle.
+            self._force_full = True
         self._merge_previous(state, full)
         self._adapt_interval(state.power)
         return state
@@ -176,6 +188,9 @@ class PJLinkCoordinator(DataUpdateCoordinator[ProjectorState]):
         previous = self.data
         if previous is None:
             return
+        for name in state.unread:
+            # The connection failed before this field was read.
+            setattr(state, name, getattr(previous, name))
         if not full:
             state.errors = previous.errors
             state.lamps = previous.lamps

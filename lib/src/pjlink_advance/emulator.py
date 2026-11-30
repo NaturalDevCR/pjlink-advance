@@ -119,6 +119,7 @@ class PJLinkEmulator:
         self.fail_next: str | None = None
         self.drop_after_greeting = False
         self.silent = False
+        self.ignored: set[str] = set()
         self.connections = 0
         self.received: list[str] = []
         self._requested_port = port
@@ -224,7 +225,7 @@ class PJLinkEmulator:
                     authenticated = True
                     line = line[32:]
                 self.received.append(line)
-                if self.silent:
+                if self.silent or self._is_ignored(line):
                     continue
                 response = self._respond(line)
                 writer.write(f"{response}\r".encode(self.encoding))
@@ -236,6 +237,10 @@ class PJLinkEmulator:
             writer.close()
             with contextlib.suppress(Exception):
                 await writer.wait_closed()
+
+    def _is_ignored(self, line: str) -> bool:
+        match = _REQUEST_RE.match(line)
+        return match is not None and match["cmd"] in self.ignored
 
     def _respond(self, line: str) -> str:
         match = _REQUEST_RE.match(line)

@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import AsyncIterator
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -228,6 +229,51 @@ async def test_fetch_state_tolerates_unavailable(
     assert state.input_resolution is None
     assert state.errors is not None
     assert state.errors.lamp is ErrorLevel.ERROR
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        ("ERST", ("errors", "lamps", "filter_hours")),
+        ("LAMP", ("lamps", "filter_hours")),
+        ("FILT", ("filter_hours",)),
+    ],
+)
+async def test_fetch_state_keeps_power_when_telemetry_times_out(
+    client: PJLinkClient,
+    emulator: PJLinkEmulator,
+    command: str,
+    expected: tuple[str, ...],
+) -> None:
+    emulator.state.power = PowerState.ON
+    emulator.ignored.add(command)
+    client.timeout = 0.2
+    state = await client.fetch_state(full=True, pj_class=2)
+    assert state.power is PowerState.ON
+    assert state.input == InputSource(InputType.DIGITAL, "1")
+    assert state.unread == expected
+    for name in expected:
+        assert getattr(state, name) is None
+
+
+async def test_fetch_state_stops_after_connection_failure() -> None:
+    client = PJLinkClient("projector.invalid")
+    client.get_power = AsyncMock(return_value=PowerState.OFF)
+    client.get_errors = AsyncMock(side_effect=PJLinkConnectionError("ERST timed out"))
+    client.get_lamps = AsyncMock()
+    state = await client.fetch_state(full=True, pj_class=2)
+    assert state.power is PowerState.OFF
+    assert state.unread == ("errors", "lamps", "filter_hours")
+    client.get_lamps.assert_not_called()
+
+
+async def test_fetch_state_raises_when_power_fails(
+    client: PJLinkClient, emulator: PJLinkEmulator
+) -> None:
+    emulator.ignored.add("POWR")
+    client.timeout = 0.2
+    with pytest.raises(PJLinkConnectionError):
+        await client.fetch_state(full=True, pj_class=2)
 
 
 async def test_latin1_fallback() -> None:

@@ -188,3 +188,5 @@ class ProjectorState:
     errors: ErrorStatus | None = None
     lamps: list[Lamp] | None = None
     filter_hours: int | None = None
+    # Fields that were not read because the connection failed after POWR.
+    unread: tuple[str, ...] = ()
